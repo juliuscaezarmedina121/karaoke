@@ -16,7 +16,12 @@ const els = {
   nowTitle: document.getElementById('nowTitle'),
   nowArtist: document.getElementById('nowArtist'),
   notice: document.getElementById('notice'),
-  placeholder: document.getElementById('placeholder')
+  placeholder: document.getElementById('placeholder'),
+  manual: document.getElementById('manual'),
+  manualTitle: document.getElementById('manualTitle'),
+  manualLink: document.getElementById('manualLink'),
+  manualForm: document.getElementById('manualForm'),
+  manualInput: document.getElementById('manualInput')
 };
 
 const state = {
@@ -81,6 +86,28 @@ async function fetchSearch(q, country) {
     artist: r.artistName,
     cover: bigCover(r.artworkUrl100)
   }));
+}
+
+function extractVideoId(text) {
+  const value = (text || '').trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(value)) return value;
+  const m = value.match(/(?:youtu\.be\/|[?&]v=|\/embed\/|\/shorts\/|\/live\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+function savedLink(song) {
+  return localStorage.getItem('karaoke_link_' + song.id);
+}
+
+function showManual(song) {
+  els.manualTitle.textContent = song.title + ' - ' + song.artist;
+  els.manualLink.href = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(song.title + ' ' + song.artist + ' karaoke');
+  els.manualInput.value = '';
+  els.manual.hidden = false;
+}
+
+function hideManual() {
+  els.manual.hidden = true;
 }
 
 async function fetchVideos(song) {
@@ -252,6 +279,7 @@ function playNext() {
     els.nowTitle.textContent = 'Nothing playing';
     els.nowArtist.textContent = '';
     els.placeholder.classList.remove('hide');
+    hideManual();
     if (state.player && state.playerReady) state.player.stopVideo();
   }
 }
@@ -261,13 +289,21 @@ async function startSong(song) {
   els.nowTitle.textContent = song.title;
   els.nowArtist.textContent = song.artist;
   showNotice('');
+  hideManual();
+  const saved = savedLink(song);
+  if (saved) {
+    state.videos = [{ videoId: saved, title: song.title }];
+    state.videoIndex = 0;
+    loadVideo(saved);
+    return;
+  }
   try {
     state.videos = await fetchVideos(song);
     state.videoIndex = 0;
     loadVideo(state.videos[0].videoId);
   } catch (e) {
     if (e.code === 'no_key') {
-      showNotice('Add your YouTube API key at the top of app.js to play karaoke videos.');
+      if (state.current === song) showManual(song);
     } else if (e.code === 'no_video') {
       showNotice('No karaoke video found for this song. Skipping to the next one.');
       setTimeout(playNext, 2500);
@@ -336,10 +372,25 @@ els.clear.addEventListener('click', () => {
   renderQueue();
 });
 
+els.manualForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const id = extractVideoId(els.manualInput.value);
+  if (!id) {
+    showNotice('That does not look like a YouTube link. Copy the video link and paste it again.');
+    return;
+  }
+  showNotice('');
+  if (state.current) localStorage.setItem('karaoke_link_' + state.current.id, id);
+  state.videos = [{ videoId: id, title: state.current ? state.current.title : '' }];
+  state.videoIndex = 0;
+  hideManual();
+  loadVideo(id);
+});
+
 els.skip.addEventListener('click', playNext);
 
 els.alt.addEventListener('click', () => {
-  if (!state.videos.length) return;
+  if (state.videos.length < 2) return;
   state.videoIndex = (state.videoIndex + 1) % state.videos.length;
   loadVideo(state.videos[state.videoIndex].videoId);
 });

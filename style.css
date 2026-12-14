@@ -131,6 +131,54 @@ select {
   font-size: 14px;
 }
 
+.manual {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 8px 0;
+}
+
+.manual[hidden] { display: none; }
+
+.manual-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 220px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.manual-text strong { color: var(--text); font-size: 14px; }
+
+.manual-link {
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: #fff;
+  text-decoration: none;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 14px;
+}
+
+.manual-form {
+  display: flex;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+
+.manual-form input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+
 .listhead {
   display: flex;
   justify-content: space-between;
