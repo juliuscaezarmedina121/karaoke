@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sing Along</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Sing<span>Along</span></h1>
+  <form id="searchForm" class="search">
+    <input id="searchInput" type="search" placeholder="Search any song or artist" autocomplete="off">
+    <button type="submit">Search</button>
+  </form>
+  <select id="country" aria-label="Country chart">
+    <option value="ph">Philippines</option>
+    <option value="us">United States</option>
+    <option value="gb">United Kingdom</option>
+    <option value="kr">South Korea</option>
+    <option value="jp">Japan</option>
+    <option value="au">Australia</option>
+    <option value="ca">Canada</option>
+    <option value="sg">Singapore</option>
+  </select>
+</header>
+
+<main class="layout">
+  <section class="stage">
+    <div class="player-wrap">
+      <div id="player"></div>
+      <div id="placeholder" class="placeholder">Pick a song and press Sing</div>
+    </div>
+    <div class="now">
+      <div>
+        <div id="nowTitle" class="now-title">Nothing playing</div>
+        <div id="nowArtist" class="now-artist"></div>
+      </div>
+      <div class="controls">
+        <button id="skipBtn" type="button">Skip</button>
+        <button id="altBtn" type="button">Other version</button>
+      </div>
+    </div>
+    <div id="notice" class="notice" hidden></div>
+
+    <div class="listhead">
+      <h2 id="listTitle">Trending now</h2>
+      <div class="meta">
+        <span id="updated"></span>
+        <button id="refreshBtn" type="button">Refresh</button>
+      </div>
+    </div>
+    <div id="songs" class="grid"></div>
+  </section>
+
+  <aside class="queue">
+    <div class="queue-head">
+      <h2>Queue</h2>
+      <button id="clearBtn" type="button">Clear</button>
+    </div>
+    <ol id="queueList"></ol>
+    <p id="queueEmpty" class="empty">Your queue is empty</p>
+  </aside>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
