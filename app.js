@@ -72,7 +72,35 @@ const els = {
   lyrics: $('lyrics'),
   countdown: $('countdown'),
   playerWrap: $('playerWrap'),
-  toast: $('toast')
+  toast: $('toast'),
+  micBtn: $('micBtn'),
+  micText: $('micText'),
+  live: $('live'),
+  liveNum: $('liveNum'),
+  board: $('board'),
+  boardBtn: $('boardBtn'),
+  boardList: $('boardList'),
+  boardEmpty: $('boardEmpty'),
+  boardClear: $('boardClear'),
+  result: $('result'),
+  rArt: $('rArt'),
+  rTitle: $('rTitle'),
+  rArtist: $('rArtist'),
+  rRing: $('rRing'),
+  rScore: $('rScore'),
+  rGrade: $('rGrade'),
+  rRank: $('rRank'),
+  bVoice: $('bVoice'),
+  vVoice: $('vVoice'),
+  bClarity: $('bClarity'),
+  vClarity: $('vClarity'),
+  bSteady: $('bSteady'),
+  vSteady: $('vSteady'),
+  saveForm: $('saveForm'),
+  nameInput: $('nameInput'),
+  againBtn: $('againBtn'),
+  boardGo: $('boardGo'),
+  nextBtn: $('nextBtn')
 };
 
 const state = {
@@ -103,7 +131,9 @@ const state = {
   pendingVideo: null,
   suggestSeq: 0,
   suggestTimer: 0,
-  toastTimer: 0
+  toastTimer: 0,
+  videoPlaying: false,
+  result: null
 };
 
 const HINT_LYRICS = 'Play the song on your phone, speaker, or music app, then press Start at the same moment. If the lyrics run early or late, use the sync buttons.';
@@ -484,6 +514,7 @@ function onSearchInput() {
 }
 
 function singSong(song) {
+  ensureMic();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   startSong(song);
 }
@@ -657,6 +688,7 @@ async function runSearch(q) {
 }
 
 function addToQueue(song) {
+  ensureMic();
   state.queue.push(song);
   saveQueue();
   renderQueue();
@@ -727,6 +759,7 @@ function resetStage() {
   els.lyrics.classList.remove('plain');
   els.lyrics.replaceChildren();
   stopVideo();
+  state.videoPlaying = false;
   showView('idle');
   setControls();
 }
@@ -822,7 +855,7 @@ function tick() {
   paint(t);
   const last = state.lines[state.lines.length - 1];
   if (last && t > last.t + 6) {
-    playNext();
+    finishSong();
     return;
   }
   state.raf = requestAnimationFrame(tick);
@@ -880,6 +913,7 @@ function restartSong() {
   if (!state.synced) return;
   stopTimers();
   setEq(false);
+  resetScore();
   state.base = 0;
   state.activeIndex = -1;
   state.lineEls.forEach(el => {
@@ -898,6 +932,7 @@ function changeOffset(delta) {
 
 function playVideo(id) {
   els.stageMsg.hidden = true;
+  state.videoPlaying = false;
   if (state.player && state.playerReady) {
     state.player.loadVideoById(id);
   } else {
@@ -930,7 +965,8 @@ function onYouTubeIframeAPIReady() {
         }
       },
       onStateChange: e => {
-        if (e.data === YT.PlayerState.ENDED && state.view === 'video') playNext();
+        state.videoPlaying = e.data === YT.PlayerState.PLAYING;
+        if (e.data === YT.PlayerState.ENDED && state.view === 'video') finishSong();
       },
       onError: onVideoError
     }
@@ -972,6 +1008,7 @@ async function startSong(song) {
   const token = ++state.token;
   state.current = song;
   resetStage();
+  resetScore();
   state.offset = 0;
   updateSyncLabel();
   setNowPlaying(song);
@@ -1051,6 +1088,410 @@ async function startLyrics(song, token, prefix) {
   }
 }
 
+
+/* ---------- microphone scoring ---------- */
+
+const FRAME_MS = 60;
+const PITCH_N = 1024;
+const NAME_KEY = 'karaoke_name';
+const SCORES_KEY = 'karaoke_scores';
+const MIN_SECONDS = 15;
+
+const mic = {
+  on: localStorage.getItem('karaoke_mic') !== '0',
+  stream: null,
+  ctx: null,
+  analyser: null,
+  buf: null,
+  timer: 0,
+  pending: null
+};
+
+const score = { mode: 'video', active: 0, voiced: 0, pitched: 0, steadyOk: 0, steadyN: 0, lastPitch: 0 };
+const levelHistory = [];
+let liveCounter = 0;
+
+function resetScore() {
+  score.active = 0;
+  score.voiced = 0;
+  score.pitched = 0;
+  score.steadyOk = 0;
+  score.steadyN = 0;
+  score.lastPitch = 0;
+  levelHistory.length = 0;
+  updateLive();
+}
+
+function updateMicBtn() {
+  els.micBtn.setAttribute('aria-pressed', mic.on ? 'true' : 'false');
+  els.micText.textContent = mic.on ? 'Mic on' : 'Mic off';
+}
+
+function stopMic() {
+  clearInterval(mic.timer);
+  try { if (mic.stream) mic.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  try { if (mic.ctx) mic.ctx.close(); } catch (e) {}
+  mic.stream = null;
+  mic.ctx = null;
+  mic.analyser = null;
+  mic.buf = null;
+}
+
+function setMic(on) {
+  mic.on = on;
+  try { localStorage.setItem('karaoke_mic', on ? '1' : '0'); } catch (e) {}
+  if (!on) stopMic();
+  updateMicBtn();
+  updateLive();
+}
+
+async function ensureMic() {
+  if (!mic.on) return false;
+  if (mic.stream && mic.stream.active) {
+    if (mic.ctx && mic.ctx.state === 'suspended') mic.ctx.resume().catch(() => {});
+    return true;
+  }
+  if (mic.pending) return mic.pending;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setMic(false);
+    showToast('This browser cannot use the microphone, so scoring is off');
+    return false;
+  }
+  mic.pending = (async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false }
+      });
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new Ctx();
+      await ctx.resume().catch(() => {});
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 4096;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      mic.stream = stream;
+      mic.ctx = ctx;
+      mic.analyser = analyser;
+      mic.buf = new Float32Array(analyser.fftSize);
+      clearInterval(mic.timer);
+      mic.timer = setInterval(scoreTick, FRAME_MS);
+      showToast('Mic is on. Earphones give the most accurate score');
+      return true;
+    } catch (e) {
+      setMic(false);
+      showToast('Microphone blocked. Allow it in the browser to get scores');
+      return false;
+    } finally {
+      mic.pending = null;
+    }
+  })();
+  return mic.pending;
+}
+
+function detectPitch(buf, sampleRate) {
+  const n = PITCH_N;
+  let e0 = 0;
+  for (let i = 0; i < n; i++) e0 += buf[i] * buf[i];
+  if (e0 < 1e-6) return null;
+  const minLag = Math.floor(sampleRate / 1000);
+  const maxLag = Math.min(Math.floor(sampleRate / 80), buf.length - n - 1);
+  const sums = new Float32Array(maxLag + 2);
+  let best = 0;
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += buf[i] * buf[i + lag];
+    sums[lag] = sum;
+    if (sum > best) best = sum;
+  }
+  if (best <= 0) return null;
+  // take the first strong peak so multiples of the period are not picked (octave errors)
+  let bestLag = 0;
+  for (let lag = minLag + 1; lag < maxLag; lag++) {
+    if (sums[lag] >= best * 0.9 && sums[lag] >= sums[lag - 1] && sums[lag] >= sums[lag + 1]) {
+      bestLag = lag;
+      best = sums[lag];
+      break;
+    }
+  }
+  if (!bestLag) return null;
+  return { freq: sampleRate / bestLag, clarity: best / e0 };
+}
+
+// 1 when this moment should count toward the score, 0 when it should not
+function scoringNow() {
+  if (state.result) return 0;
+  if (state.view === 'video') return state.videoPlaying ? 1 : 0;
+  if (state.view === 'lyrics' && state.running && state.synced) {
+    const t = elapsed();
+    const idx = findIndex(t);
+    if (idx < 0) return 0;
+    const cur = state.lines[idx];
+    const next = state.lines[idx + 1];
+    if (cur.text === '♪') return 0;
+    const end = Math.min(next ? next.t : cur.t + 5, cur.t + 8);
+    return t < end ? 1 : 0;
+  }
+  return 0;
+}
+
+function scoreTick() {
+  const an = mic.analyser;
+  if (!an) return;
+  an.getFloatTimeDomainData(mic.buf);
+  const buf = mic.buf;
+  let sum = 0;
+  for (let i = 0; i < PITCH_N; i++) sum += buf[i] * buf[i];
+  const rms = Math.sqrt(sum / PITCH_N);
+
+  levelHistory.push(rms);
+  if (levelHistory.length > 140) levelHistory.shift();
+
+  if (!scoringNow()) return;
+
+  const sorted = levelHistory.slice().sort((a, b) => a - b);
+  const floor = sorted[Math.floor(sorted.length * 0.1)] || 0;
+  const threshold = Math.max(0.018, floor * 3);
+
+  score.mode = state.view;
+  score.active++;
+  if (rms > threshold) {
+    score.voiced++;
+    const p = detectPitch(buf, mic.ctx.sampleRate);
+    if (p && p.clarity > 0.55) {
+      score.pitched++;
+      if (score.lastPitch) {
+        const cents = Math.abs(1200 * Math.log2(p.freq / score.lastPitch));
+        score.steadyN++;
+        if (cents < 150) score.steadyOk++;
+      }
+      score.lastPitch = p.freq;
+    } else {
+      score.lastPitch = 0;
+    }
+  } else {
+    score.lastPitch = 0;
+  }
+  if (++liveCounter % 8 === 0) updateLive();
+}
+
+function buildResult() {
+  const target = score.mode === 'lyrics' ? 0.8 : 0.65;
+  const sing = score.active ? score.voiced / score.active : 0;
+  const part = Math.min(1, sing / target);
+  const clarity = score.voiced ? Math.min(1, (score.pitched / score.voiced) / 0.7) : 0;
+  const steady = score.steadyN ? score.steadyOk / score.steadyN : 0;
+  const raw = 0.6 * part + 0.25 * clarity + 0.15 * steady;
+  return {
+    score: Math.round(Math.min(1, raw) * 100),
+    sing: part,
+    clarity,
+    steady,
+    seconds: score.active * FRAME_MS / 1000
+  };
+}
+
+function updateLive() {
+  const show = mic.on && !!mic.stream && !!state.current && !state.result && (state.view === 'video' || state.view === 'lyrics');
+  els.live.hidden = !show;
+  if (show) els.liveNum.textContent = score.active > 40 ? String(buildResult().score) : '0';
+}
+
+/* ---------- song end, result screen ---------- */
+
+function gradeFor(n) {
+  if (n >= 90) return 'Superstar! ★';
+  if (n >= 80) return 'Amazing!';
+  if (n >= 65) return 'Great job!';
+  if (n >= 50) return 'Nice try!';
+  if (n >= 30) return 'Keep going!';
+  return 'Warm up and try again';
+}
+
+function finishSong() {
+  if (state.result) return;
+  const song = state.current;
+  const res = buildResult();
+  const counted = mic.on && !!mic.stream && res.seconds >= MIN_SECONDS;
+  stopTimers();
+  setEq(false);
+  state.videoPlaying = false;
+  if (song && counted) showResult(song, res);
+  else playNext();
+}
+
+function setBar(bar, label, value) {
+  const pct = Math.round(value * 100);
+  bar.style.width = pct + '%';
+  label.textContent = pct + '%';
+}
+
+function animateScore(target) {
+  const start = performance.now();
+  const dur = 1100;
+  const step = now => {
+    const k = Math.min(1, (now - start) / dur);
+    const v = Math.round(target * (1 - Math.pow(1 - k, 3)));
+    els.rScore.textContent = String(v);
+    els.rRing.style.setProperty('--v', String(v));
+    if (k < 1 && state.result) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function showResult(song, res) {
+  state.result = { song, res, saved: false };
+  updateLive();
+  els.rArt.src = song.cover;
+  els.rTitle.textContent = song.title;
+  els.rArtist.textContent = song.artist;
+  els.rGrade.textContent = gradeFor(res.score);
+  els.rScore.textContent = '0';
+  els.rRing.style.setProperty('--v', '0');
+  setBar(els.bVoice, els.vVoice, 0);
+  setBar(els.bClarity, els.vClarity, 0);
+  setBar(els.bSteady, els.vSteady, 0);
+  els.nameInput.value = localStorage.getItem(NAME_KEY) || '';
+  els.saveForm.hidden = false;
+  els.rRank.hidden = true;
+  els.nextBtn.textContent = state.queue.length ? 'Next song' : 'Done';
+  els.result.hidden = false;
+  document.body.classList.add('modal-open');
+  animateScore(res.score);
+  setTimeout(() => {
+    setBar(els.bVoice, els.vVoice, res.sing);
+    setBar(els.bClarity, els.vClarity, res.clarity);
+    setBar(els.bSteady, els.vSteady, res.steady);
+  }, 80);
+  if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) els.nameInput.focus();
+}
+
+function closeResult() {
+  els.result.hidden = true;
+  document.body.classList.remove('modal-open');
+  state.result = null;
+}
+
+/* ---------- leaderboard ---------- */
+
+function getScores() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SCORES_KEY) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveScores(list) {
+  try { localStorage.setItem(SCORES_KEY, JSON.stringify(list)); } catch (e) {}
+}
+
+function addScore(entry) {
+  const list = getScores();
+  list.push(entry);
+  list.sort((a, b) => b.score - a.score || a.ts - b.ts);
+  const top = list.slice(0, 50);
+  saveScores(top);
+  return top.indexOf(entry) + 1;
+}
+
+function renderBoard(highlightTs) {
+  const list = getScores().slice(0, 10);
+  els.boardList.replaceChildren();
+  els.boardEmpty.hidden = list.length > 0;
+  els.boardClear.hidden = list.length === 0;
+  list.forEach((entry, i) => {
+    const li = document.createElement('li');
+    if (highlightTs && entry.ts === highlightTs) li.className = 'new';
+    const rank = document.createElement('span');
+    rank.className = 'b-rank';
+    rank.textContent = String(i + 1);
+    const img = document.createElement('img');
+    img.src = entry.cover || '';
+    img.alt = '';
+    const text = document.createElement('div');
+    text.className = 'b-text';
+    const name = document.createElement('div');
+    name.className = 'b-name';
+    name.textContent = entry.name;
+    const song = document.createElement('div');
+    song.className = 'b-song';
+    song.textContent = entry.title + ' - ' + entry.artist;
+    text.append(name, song);
+    const pts = document.createElement('span');
+    pts.className = 'b-score';
+    pts.textContent = String(entry.score);
+    li.append(rank, img, text, pts);
+    els.boardList.append(li);
+  });
+}
+
+function jumpToBoard() {
+  els.board.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  els.board.classList.remove('flash');
+  void els.board.offsetWidth;
+  els.board.classList.add('flash');
+}
+
+els.saveForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const r = state.result;
+  if (!r || r.saved) return;
+  const name = els.nameInput.value.trim().slice(0, 16) || 'Singer';
+  try { localStorage.setItem(NAME_KEY, name); } catch (err) {}
+  const entry = {
+    name,
+    score: r.res.score,
+    title: r.song.title,
+    artist: r.song.artist,
+    cover: r.song.cover,
+    ts: Date.now()
+  };
+  const rank = addScore(entry);
+  r.saved = true;
+  els.saveForm.hidden = true;
+  els.rRank.textContent = rank ? 'You are #' + rank + ' on the leaderboard!' : 'Saved, but it did not make the top 50.';
+  els.rRank.hidden = false;
+  renderBoard(entry.ts);
+});
+
+els.nextBtn.addEventListener('click', () => {
+  closeResult();
+  playNext();
+});
+
+els.againBtn.addEventListener('click', () => {
+  const song = state.result && state.result.song;
+  closeResult();
+  if (song) startSong(song);
+});
+
+els.boardGo.addEventListener('click', () => {
+  closeResult();
+  jumpToBoard();
+});
+
+els.boardBtn.addEventListener('click', jumpToBoard);
+
+els.boardClear.addEventListener('click', () => {
+  if (window.confirm('Clear all saved scores?')) {
+    saveScores([]);
+    renderBoard();
+  }
+});
+
+els.micBtn.addEventListener('click', () => {
+  if (mic.on) {
+    setMic(false);
+  } else {
+    setMic(true);
+    ensureMic();
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.result) closeResult();
+});
+
 els.form.addEventListener('submit', e => {
   e.preventDefault();
   const q = els.input.value.trim();
@@ -1116,6 +1557,8 @@ if (hasKey()) {
 }
 
 els.country.value = state.country;
+updateMicBtn();
+renderBoard();
 showView('idle');
 renderQueue();
 updateSyncLabel();

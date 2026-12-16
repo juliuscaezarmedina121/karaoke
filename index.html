@@ -21,10 +21,14 @@
 
   <form id="searchForm" class="search" role="search">
     <svg class="s-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-    <input id="searchInput" type="search" placeholder="Search any song or artist" autocomplete="off" aria-label="Search songs">
+    <input id="searchInput" type="search" placeholder="Search any song or artist" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search songs">
     <button type="submit">Search</button>
     <div id="suggest" class="suggest" hidden></div>
   </form>
+
+  <button id="boardBtn" class="icon-btn" type="button" aria-label="Go to leaderboard" title="Leaderboard">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"></path><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"></path></svg>
+  </button>
 
   <label class="country">
     <span class="sr">Country chart</span>
@@ -63,6 +67,7 @@
         </div>
         <div id="nowArtist" class="now-artist"></div>
       </div>
+      <div id="live" class="live" hidden><span>Score</span><b id="liveNum">0</b></div>
       <div class="controls">
         <div id="lyrControls" class="lyr-controls">
           <button id="startBtn" type="button" disabled>Start</button>
@@ -73,6 +78,7 @@
             <button id="syncPlus" type="button" disabled>+0.5s</button>
           </div>
         </div>
+        <button id="micBtn" class="ghost mic" type="button" aria-pressed="true" title="Turn the microphone on or off. Scoring needs the microphone."><span class="dot"></span><span id="micText">Mic on</span></button>
         <button id="skipBtn" class="ghost" type="button">Skip</button>
       </div>
     </div>
@@ -89,7 +95,8 @@
     <div id="songs" class="grid"></div>
   </section>
 
-  <aside class="queue">
+  <aside class="side">
+  <section class="queue">
     <div class="queue-head">
       <h2>Up next <span id="queueCount" class="count" hidden>0</span></h2>
       <button id="clearBtn" class="ghost" type="button">Clear</button>
@@ -100,8 +107,57 @@
       <p>Your queue is empty</p>
       <span>Tap + Queue on any song</span>
     </div>
+  </section>
+
+  <section id="board" class="board" aria-labelledby="boardTitle">
+    <div class="queue-head">
+      <h2 id="boardTitle">Leaderboard</h2>
+      <button id="boardClear" class="ghost" type="button">Clear</button>
+    </div>
+    <ol id="boardList"></ol>
+    <div id="boardEmpty" class="queue-empty">
+      <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"></path><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"></path></svg>
+      <p>No scores yet</p>
+      <span>Finish a song to get on the board</span>
+    </div>
+  </section>
   </aside>
 </main>
+
+<div id="result" class="modal" role="dialog" aria-modal="true" aria-labelledby="rTitle" hidden>
+  <div class="modal-card">
+    <div class="r-song">
+      <img id="rArt" alt="">
+      <div class="r-text">
+        <div id="rTitle" class="r-title"></div>
+        <div id="rArtist" class="r-artist"></div>
+      </div>
+    </div>
+
+    <div id="rRing" class="ring" style="--v:0">
+      <div class="ring-in"><b id="rScore">0</b><span>/ 100</span></div>
+    </div>
+    <div id="rGrade" class="r-grade"></div>
+
+    <div class="r-stats">
+      <div class="stat"><span>Singing</span><div class="bar"><i id="bVoice"></i></div><em id="vVoice">0%</em></div>
+      <div class="stat"><span>Clarity</span><div class="bar"><i id="bClarity"></i></div><em id="vClarity">0%</em></div>
+      <div class="stat"><span>Steadiness</span><div class="bar"><i id="bSteady"></i></div><em id="vSteady">0%</em></div>
+    </div>
+
+    <form id="saveForm" class="save-row">
+      <input id="nameInput" type="text" maxlength="16" placeholder="Your name" autocomplete="off" spellcheck="false" aria-label="Your name">
+      <button type="submit" class="primary">Save score</button>
+    </form>
+    <p id="rRank" class="r-rank" hidden></p>
+
+    <div class="r-actions">
+      <button id="againBtn" class="ghost" type="button">Sing again</button>
+      <button id="boardGo" class="ghost" type="button">Leaderboard</button>
+      <button id="nextBtn" class="primary" type="button">Next song</button>
+    </div>
+  </div>
+</div>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
