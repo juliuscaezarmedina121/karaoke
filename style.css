@@ -284,3 +284,28 @@ select {
 .sync button { padding: 6px 10px; }
 #startBtn { background: linear-gradient(135deg, var(--accent), var(--accent2)); min-width: 84px; }
 button:disabled { opacity: 0.4; cursor: default; }
+
+.player-wrap {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+
+.player-wrap[hidden] { display: none; }
+
+#player, .player-wrap iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lyr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.lyr-controls[hidden] { display: none; }

@@ -1,3 +1,5 @@
+const YOUTUBE_API_KEY = 'AIzaSyDYsl0OaTVOoIxxvR4sflY9vFGcSzA3iDo';
+
 const els = {
   form: document.getElementById('searchForm'),
   input: document.getElementById('searchInput'),
@@ -20,7 +22,11 @@ const els = {
   notice: document.getElementById('notice'),
   stageMsg: document.getElementById('stageMsg'),
   lyrics: document.getElementById('lyrics'),
-  countdown: document.getElementById('countdown')
+  countdown: document.getElementById('countdown'),
+  playerWrap: document.getElementById('playerWrap'),
+  lyrControls: document.getElementById('lyrControls'),
+  alt: document.getElementById('altBtn'),
+  hint: document.getElementById('hint')
 };
 
 const state = {
@@ -41,8 +47,31 @@ const state = {
   offset: 0,
   raf: 0,
   countTimer: 0,
-  wakeLock: null
+  wakeLock: null,
+  view: 'idle',
+  videos: [],
+  videoIndex: 0,
+  player: null,
+  playerReady: false,
+  pendingVideo: null
 };
+
+const HINT_VIDEO = 'The karaoke video plays with sound and lyrics. Tap Other version if it is not the one you want.';
+const HINT_LYRICS = 'Play the song on your phone, speaker, or music app, then press Start at the same moment. If the lyrics run early or late, use the sync buttons.';
+
+function hasKey() {
+  return !!YOUTUBE_API_KEY && !YOUTUBE_API_KEY.startsWith('PASTE_');
+}
+
+function showView(view) {
+  state.view = view;
+  const video = view === 'video';
+  els.playerWrap.hidden = !video;
+  els.lyrControls.hidden = video || (view === 'idle' && hasKey());
+  els.alt.hidden = !video;
+  els.hint.textContent = video || (view === 'idle' && hasKey()) ? HINT_VIDEO : HINT_LYRICS;
+  if (video) els.stageMsg.hidden = true;
+}
 
 function saveQueue() {
   localStorage.setItem('karaoke_queue', JSON.stringify(state.queue));
@@ -141,6 +170,73 @@ async function fetchLyrics(song) {
   if (failures === attempts.length) throw new Error('lyrics_unreachable');
   return null;
 }
+
+async function fetchVideos(song) {
+  const cacheKey = 'karaoke_vid_' + song.id;
+  try {
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) return JSON.parse(cached);
+  } catch (e) {}
+  const params = new URLSearchParams({
+    part: 'snippet',
+    type: 'video',
+    videoEmbeddable: 'true',
+    maxResults: 5,
+    q: song.title + ' ' + song.artist + ' karaoke',
+    key: YOUTUBE_API_KEY
+  });
+  const data = await getJSON('https://www.googleapis.com/youtube/v3/search?' + params.toString());
+  const videos = (data.items || []).map(i => ({ videoId: i.id.videoId, title: i.snippet.title }));
+  if (!videos.length) {
+    const err = new Error('no_video');
+    err.code = 'no_video';
+    throw err;
+  }
+  try { localStorage.setItem(cacheKey, JSON.stringify(videos)); } catch (e) {}
+  return videos;
+}
+
+function playVideo(id) {
+  els.stageMsg.hidden = true;
+  if (state.player && state.playerReady) {
+    state.player.loadVideoById(id);
+  } else {
+    state.pendingVideo = id;
+  }
+}
+
+function onVideoError() {
+  if (state.view !== 'video' || !state.current) return;
+  if (state.videoIndex < state.videos.length - 1) {
+    state.videoIndex++;
+    playVideo(state.videos[state.videoIndex].videoId);
+    return;
+  }
+  startLyrics(state.current, state.token, 'The karaoke video could not be played, so the lyrics are shown instead.');
+}
+
+function onYouTubeIframeAPIReady() {
+  if (!hasKey()) return;
+  state.player = new YT.Player('player', {
+    width: '100%',
+    height: '100%',
+    playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1 },
+    events: {
+      onReady: () => {
+        state.playerReady = true;
+        if (state.pendingVideo) {
+          state.player.loadVideoById(state.pendingVideo);
+          state.pendingVideo = null;
+        }
+      },
+      onStateChange: e => {
+        if (e.data === YT.PlayerState.ENDED && state.view === 'video') playNext();
+      },
+      onError: onVideoError
+    }
+  });
+}
+window.onYouTubeIframeAPIReady = onYouTubeIframeAPIReady;
 
 async function fetchCharts(country) {
   const data = await getJSON('https://rss.applemarketingtools.com/api/v2/' + country + '/music/most-played/50/songs.json');
@@ -344,6 +440,11 @@ function resetStage() {
   els.lyrics.hidden = true;
   els.lyrics.classList.remove('plain');
   els.lyrics.replaceChildren();
+  try {
+    if (state.player && state.playerReady) state.player.stopVideo();
+  } catch (e) {}
+  state.pendingVideo = null;
+  showView('idle');
   setControls();
 }
 
@@ -534,6 +635,46 @@ async function startSong(song) {
   els.nowTitle.textContent = song.title;
   els.nowArtist.textContent = song.artist;
   showNotice('');
+
+  if (hasKey()) {
+    showMessage('Finding karaoke video...');
+    try {
+      const videos = await fetchVideos(song);
+      if (token !== state.token) return;
+      state.videos = videos;
+      state.videoIndex = 0;
+      showView('video');
+      playVideo(videos[0].videoId);
+      return;
+    } catch (e) {
+      if (token !== state.token) return;
+      const msg = e.code === 'no_video'
+        ? 'No karaoke video was found, so the lyrics are shown instead.'
+        : 'Could not load the karaoke video (the YouTube daily limit may be used up), so the lyrics are shown instead.';
+      await startLyrics(song, token, msg);
+      return;
+    }
+  }
+  await startLyrics(song, token, '');
+}
+
+async function startLyrics(song, token, prefix) {
+  stopTimers();
+  try {
+    if (state.player && state.playerReady) state.player.stopVideo();
+  } catch (e) {}
+  state.pendingVideo = null;
+  showView('lyrics');
+  state.synced = false;
+  state.lines = [];
+  state.lineEls = [];
+  state.activeIndex = -1;
+  state.base = 0;
+  els.lyrics.classList.remove('plain');
+  els.lyrics.replaceChildren();
+  setControls();
+  const note = extra => showNotice([prefix, extra].filter(Boolean).join(' '));
+  note('');
   showMessage('Finding lyrics...');
 
   let found = null;
@@ -542,7 +683,7 @@ async function startSong(song) {
   } catch (e) {
     if (token !== state.token) return;
     showMessage('Could not reach the lyrics service');
-    showNotice('Could not load lyrics. Check your internet connection, then press Sing again.');
+    note('Could not load lyrics. Check your internet connection, then press Sing again.');
     return;
   }
   if (token !== state.token) return;
@@ -558,17 +699,17 @@ async function startSong(song) {
   if (found && found.plain) {
     buildPlain(found.plain);
     setControls();
-    showNotice('Timed lyrics are not available for this song, so the lyrics are shown without timing.');
+    note('Timed lyrics are not available for this song, so the lyrics are shown without timing.');
     return;
   }
   showMessage('No lyrics found for this song');
   if (state.queue.length) {
-    showNotice('No lyrics found. Moving to the next song.');
+    note('No lyrics found. Moving to the next song.');
     setTimeout(() => {
       if (token === state.token) playNext();
     }, 2500);
   } else {
-    showNotice('No lyrics found for this song. Try another version or a different song.');
+    note('No lyrics found for this song. Try a different song.');
   }
 }
 
@@ -598,6 +739,11 @@ els.clear.addEventListener('click', () => {
 });
 
 els.skip.addEventListener('click', playNext);
+els.alt.addEventListener('click', () => {
+  if (state.videos.length < 2) return;
+  state.videoIndex = (state.videoIndex + 1) % state.videos.length;
+  playVideo(state.videos[state.videoIndex].videoId);
+});
 els.start.addEventListener('click', toggleStart);
 els.restart.addEventListener('click', restartSong);
 els.syncMinus.addEventListener('click', () => changeOffset(-0.5));
@@ -611,7 +757,14 @@ setInterval(() => {
   if (state.mode === 'charts') loadCharts();
 }, 30 * 60 * 1000);
 
+if (hasKey()) {
+  const yt = document.createElement('script');
+  yt.src = 'https://www.youtube.com/iframe_api';
+  document.head.append(yt);
+}
+
 els.country.value = state.country;
+showView('idle');
 renderQueue();
 updateSyncLabel();
 setControls();

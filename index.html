@@ -31,6 +31,7 @@
       <div id="stageMsg" class="stage-msg">Pick a song and press Sing</div>
       <div id="lyrics" class="lyrics" hidden></div>
       <div id="countdown" class="countdown" hidden></div>
+      <div id="playerWrap" class="player-wrap" hidden><div id="player"></div></div>
     </div>
     <div class="now">
       <div>
@@ -38,17 +39,20 @@
         <div id="nowArtist" class="now-artist"></div>
       </div>
       <div class="controls">
-        <button id="startBtn" type="button" disabled>Start</button>
-        <button id="restartBtn" type="button" disabled>Restart</button>
-        <div class="sync">
-          <button id="syncMinus" type="button" disabled>-0.5s</button>
-          <span id="syncLabel">0.0s</span>
-          <button id="syncPlus" type="button" disabled>+0.5s</button>
+        <div id="lyrControls" class="lyr-controls">
+          <button id="startBtn" type="button" disabled>Start</button>
+          <button id="restartBtn" type="button" disabled>Restart</button>
+          <div class="sync">
+            <button id="syncMinus" type="button" disabled>-0.5s</button>
+            <span id="syncLabel">0.0s</span>
+            <button id="syncPlus" type="button" disabled>+0.5s</button>
+          </div>
         </div>
+        <button id="altBtn" type="button" hidden>Other version</button>
         <button id="skipBtn" type="button">Skip</button>
       </div>
     </div>
-    <p class="hint">Play the song on your phone, speaker, or music app, then press Start at the same moment. If the lyrics run early or late, use the sync buttons.</p>
+    <p id="hint" class="hint"></p>
     <div id="notice" class="notice" hidden></div>
 
     <div class="listhead">
