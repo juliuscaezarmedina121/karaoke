@@ -3,39 +3,64 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sing Along</title>
+<meta name="theme-color" content="#0b0912">
+<title>SingAlong</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <h1>Sing<span>Along</span></h1>
-  <form id="searchForm" class="search">
-    <input id="searchInput" type="search" placeholder="Search any song or artist" autocomplete="off">
+  <a class="brand" href="./" aria-label="SingAlong home">
+    <span class="logo">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v4"></path></svg>
+    </span>
+    <span class="brand-text">Sing<span>Along</span></span>
+  </a>
+
+  <form id="searchForm" class="search" role="search">
+    <svg class="s-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+    <input id="searchInput" type="search" placeholder="Search any song or artist" autocomplete="off" aria-label="Search songs">
     <button type="submit">Search</button>
+    <div id="suggest" class="suggest" hidden></div>
   </form>
-  <select id="country" aria-label="Country chart">
-    <option value="ph">Philippines</option>
-    <option value="us">United States</option>
-    <option value="gb">United Kingdom</option>
-    <option value="kr">South Korea</option>
-    <option value="jp">Japan</option>
-    <option value="au">Australia</option>
-    <option value="ca">Canada</option>
-    <option value="sg">Singapore</option>
-  </select>
+
+  <label class="country">
+    <span class="sr">Country chart</span>
+    <select id="country">
+      <option value="ph">Philippines</option>
+      <option value="us">United States</option>
+      <option value="gb">United Kingdom</option>
+      <option value="kr">South Korea</option>
+      <option value="jp">Japan</option>
+      <option value="au">Australia</option>
+      <option value="ca">Canada</option>
+      <option value="sg">Singapore</option>
+    </select>
+  </label>
 </header>
 
 <main class="layout">
   <section class="stage">
-    <div class="stage-box">
-      <div id="stageMsg" class="stage-msg">Pick a song and press Sing</div>
+    <div id="stageBox" class="stage-box" data-view="video">
+      <div class="aurora"></div>
+      <div id="stageMsg" class="stage-msg">
+        <div class="eq big" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <p id="stageText">Pick a song and press Sing</p>
+      </div>
       <div id="lyrics" class="lyrics" hidden></div>
       <div id="countdown" class="countdown" hidden></div>
       <div id="playerWrap" class="player-wrap" hidden><div id="player"></div></div>
     </div>
+
     <div class="now">
-      <div>
-        <div id="nowTitle" class="now-title">Nothing playing</div>
+      <img id="nowArt" class="now-art" alt="" hidden>
+      <div class="now-info">
+        <div class="now-title-row">
+          <div id="nowTitle" class="now-title">Nothing playing</div>
+          <div id="nowEq" class="eq small" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        </div>
         <div id="nowArtist" class="now-artist"></div>
       </div>
       <div class="controls">
@@ -48,8 +73,7 @@
             <button id="syncPlus" type="button" disabled>+0.5s</button>
           </div>
         </div>
-        <button id="altBtn" type="button" hidden>Other version</button>
-        <button id="skipBtn" type="button">Skip</button>
+        <button id="skipBtn" class="ghost" type="button">Skip</button>
       </div>
     </div>
     <p id="hint" class="hint"></p>
@@ -59,7 +83,7 @@
       <h2 id="listTitle">Trending now</h2>
       <div class="meta">
         <span id="updated"></span>
-        <button id="refreshBtn" type="button">Refresh</button>
+        <button id="refreshBtn" class="ghost" type="button">Refresh</button>
       </div>
     </div>
     <div id="songs" class="grid"></div>
@@ -67,13 +91,19 @@
 
   <aside class="queue">
     <div class="queue-head">
-      <h2>Queue</h2>
-      <button id="clearBtn" type="button">Clear</button>
+      <h2>Up next <span id="queueCount" class="count" hidden>0</span></h2>
+      <button id="clearBtn" class="ghost" type="button">Clear</button>
     </div>
     <ol id="queueList"></ol>
-    <p id="queueEmpty" class="empty">Your queue is empty</p>
+    <div id="queueEmpty" class="queue-empty">
+      <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+      <p>Your queue is empty</p>
+      <span>Tap + Queue on any song</span>
+    </div>
   </aside>
 </main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="app.js"></script>
 </body>

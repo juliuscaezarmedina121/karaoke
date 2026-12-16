@@ -1,32 +1,78 @@
 const YOUTUBE_API_KEY = 'AIzaSyDYsl0OaTVOoIxxvR4sflY9vFGcSzA3iDo';
 
+const PREFERRED_CHANNELS = [
+  'sing king',
+  'singking',
+  'karafun',
+  'zoom karaoke',
+  'karaoke version',
+  'party tyme',
+  'the karaoke channel',
+  'stingray karaoke',
+  'karaoke hits'
+];
+
+const BAD_WORDS = [
+  'instrumental',
+  'cover',
+  'live',
+  'reaction',
+  'tutorial',
+  'lesson',
+  'piano',
+  'guitar',
+  'chords',
+  'remix',
+  'nightcore',
+  'sped up',
+  'slowed',
+  '8d',
+  'full album',
+  'playlist',
+  'compilation',
+  'mashup',
+  'medley',
+  'official video',
+  'official music video',
+  'music video',
+  'minus one'
+];
+
+const $ = id => document.getElementById(id);
+
 const els = {
-  form: document.getElementById('searchForm'),
-  input: document.getElementById('searchInput'),
-  country: document.getElementById('country'),
-  songs: document.getElementById('songs'),
-  listTitle: document.getElementById('listTitle'),
-  updated: document.getElementById('updated'),
-  refresh: document.getElementById('refreshBtn'),
-  queueList: document.getElementById('queueList'),
-  queueEmpty: document.getElementById('queueEmpty'),
-  clear: document.getElementById('clearBtn'),
-  skip: document.getElementById('skipBtn'),
-  start: document.getElementById('startBtn'),
-  restart: document.getElementById('restartBtn'),
-  syncMinus: document.getElementById('syncMinus'),
-  syncPlus: document.getElementById('syncPlus'),
-  syncLabel: document.getElementById('syncLabel'),
-  nowTitle: document.getElementById('nowTitle'),
-  nowArtist: document.getElementById('nowArtist'),
-  notice: document.getElementById('notice'),
-  stageMsg: document.getElementById('stageMsg'),
-  lyrics: document.getElementById('lyrics'),
-  countdown: document.getElementById('countdown'),
-  playerWrap: document.getElementById('playerWrap'),
-  lyrControls: document.getElementById('lyrControls'),
-  alt: document.getElementById('altBtn'),
-  hint: document.getElementById('hint')
+  form: $('searchForm'),
+  input: $('searchInput'),
+  suggest: $('suggest'),
+  country: $('country'),
+  songs: $('songs'),
+  listTitle: $('listTitle'),
+  updated: $('updated'),
+  refresh: $('refreshBtn'),
+  queueList: $('queueList'),
+  queueEmpty: $('queueEmpty'),
+  queueCount: $('queueCount'),
+  clear: $('clearBtn'),
+  skip: $('skipBtn'),
+  start: $('startBtn'),
+  restart: $('restartBtn'),
+  syncMinus: $('syncMinus'),
+  syncPlus: $('syncPlus'),
+  syncLabel: $('syncLabel'),
+  lyrControls: $('lyrControls'),
+  nowTitle: $('nowTitle'),
+  nowArtist: $('nowArtist'),
+  nowArt: $('nowArt'),
+  nowEq: $('nowEq'),
+  notice: $('notice'),
+  hint: $('hint'),
+  stageBox: $('stageBox'),
+  stageMsg: $('stageMsg'),
+  stageText: $('stageText'),
+  lyrics: $('lyrics'),
+  countdown: $('countdown'),
+  playerWrap: $('playerWrap'),
+  toast: $('toast')
 };
 
 const state = {
@@ -34,8 +80,10 @@ const state = {
   mode: 'charts',
   query: '',
   queue: JSON.parse(localStorage.getItem('karaoke_queue') || '[]'),
+  trending: [],
   current: null,
   token: 0,
+  view: 'idle',
   lines: [],
   lineEls: [],
   activeIndex: -1,
@@ -48,29 +96,21 @@ const state = {
   raf: 0,
   countTimer: 0,
   wakeLock: null,
-  view: 'idle',
   videos: [],
   videoIndex: 0,
   player: null,
   playerReady: false,
-  pendingVideo: null
+  pendingVideo: null,
+  suggestSeq: 0,
+  suggestTimer: 0,
+  toastTimer: 0
 };
 
-const HINT_VIDEO = 'The karaoke video plays with sound and lyrics. Tap Other version if it is not the one you want.';
 const HINT_LYRICS = 'Play the song on your phone, speaker, or music app, then press Start at the same moment. If the lyrics run early or late, use the sync buttons.';
+const DEFAULT_TITLE = 'SingAlong';
 
 function hasKey() {
   return !!YOUTUBE_API_KEY && !YOUTUBE_API_KEY.startsWith('PASTE_');
-}
-
-function showView(view) {
-  state.view = view;
-  const video = view === 'video';
-  els.playerWrap.hidden = !video;
-  els.lyrControls.hidden = video || (view === 'idle' && hasKey());
-  els.alt.hidden = !video;
-  els.hint.textContent = video || (view === 'idle' && hasKey()) ? HINT_VIDEO : HINT_LYRICS;
-  if (video) els.stageMsg.hidden = true;
 }
 
 function saveQueue() {
@@ -84,6 +124,13 @@ function showNotice(text) {
   }
   els.notice.textContent = text;
   els.notice.hidden = false;
+}
+
+function showToast(text) {
+  els.toast.textContent = text;
+  els.toast.classList.add('show');
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2200);
 }
 
 async function getJSON(url) {
@@ -105,6 +152,16 @@ function cleanTitle(title) {
 
 function firstArtist(artist) {
   return (artist || '').split(/\s*(?:,|&|\sx\s|\sand\s|\sfeat\.?\s|\sft\.?\s|\swith\s)\s*/i)[0].trim();
+}
+
+function dedupeSongs(songs) {
+  const seen = new Set();
+  return songs.filter(s => {
+    const key = (cleanTitle(s.title) + '|' + firstArtist(s.artist)).toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function parseLRC(text) {
@@ -171,109 +228,287 @@ async function fetchLyrics(song) {
   return null;
 }
 
+function scoreVideo(item, song) {
+  const title = (item.snippet.title || '').toLowerCase();
+  const channel = (item.snippet.channelTitle || '').toLowerCase();
+  const name = cleanTitle(song.title).toLowerCase();
+  const artist = firstArtist(song.artist).toLowerCase();
+  let score = 0;
+  if (title.includes('karaoke')) score += 5;
+  if (title.includes('lyrics')) score += 3;
+  if (name && title.includes(name)) score += 3;
+  if (artist && title.includes(artist)) score += 1;
+  if (PREFERRED_CHANNELS.some(c => channel.includes(c))) score += 5;
+  BAD_WORDS.forEach(word => {
+    if (name.includes(word)) return;
+    const pattern = new RegExp('(^|[^a-z0-9])' + word + '([^a-z0-9]|$)');
+    if (pattern.test(title)) score -= 6;
+  });
+  return score;
+}
+
 async function fetchVideos(song) {
-  const cacheKey = 'karaoke_vid_' + song.id;
+  const cacheKey = 'karaoke_vid2_' + song.id;
   try {
     const cached = localStorage.getItem(cacheKey);
     if (cached) return JSON.parse(cached);
   } catch (e) {}
+
   const params = new URLSearchParams({
     part: 'snippet',
     type: 'video',
     videoEmbeddable: 'true',
-    maxResults: 5,
-    q: song.title + ' ' + song.artist + ' karaoke',
+    maxResults: 10,
+    q: cleanTitle(song.title) + ' ' + firstArtist(song.artist) + ' karaoke with lyrics',
     key: YOUTUBE_API_KEY
   });
   const data = await getJSON('https://www.googleapis.com/youtube/v3/search?' + params.toString());
-  const videos = (data.items || []).map(i => ({ videoId: i.id.videoId, title: i.snippet.title }));
-  if (!videos.length) {
+  const ranked = (data.items || [])
+    .filter(i => i.id && i.id.videoId)
+    .map((item, index) => ({ item, index, score: scoreVideo(item, song) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 5)
+    .map(r => ({ videoId: r.item.id.videoId, title: r.item.snippet.title }));
+  if (!ranked.length) {
     const err = new Error('no_video');
     err.code = 'no_video';
     throw err;
   }
-  try { localStorage.setItem(cacheKey, JSON.stringify(videos)); } catch (e) {}
-  return videos;
+  try { localStorage.setItem(cacheKey, JSON.stringify(ranked)); } catch (e) {}
+  return ranked;
 }
-
-function playVideo(id) {
-  els.stageMsg.hidden = true;
-  if (state.player && state.playerReady) {
-    state.player.loadVideoById(id);
-  } else {
-    state.pendingVideo = id;
-  }
-}
-
-function onVideoError() {
-  if (state.view !== 'video' || !state.current) return;
-  if (state.videoIndex < state.videos.length - 1) {
-    state.videoIndex++;
-    playVideo(state.videos[state.videoIndex].videoId);
-    return;
-  }
-  startLyrics(state.current, state.token, 'The karaoke video could not be played, so the lyrics are shown instead.');
-}
-
-function onYouTubeIframeAPIReady() {
-  if (!hasKey()) return;
-  state.player = new YT.Player('player', {
-    width: '100%',
-    height: '100%',
-    playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1 },
-    events: {
-      onReady: () => {
-        state.playerReady = true;
-        if (state.pendingVideo) {
-          state.player.loadVideoById(state.pendingVideo);
-          state.pendingVideo = null;
-        }
-      },
-      onStateChange: e => {
-        if (e.data === YT.PlayerState.ENDED && state.view === 'video') playNext();
-      },
-      onError: onVideoError
-    }
-  });
-}
-window.onYouTubeIframeAPIReady = onYouTubeIframeAPIReady;
 
 async function fetchCharts(country) {
   const data = await getJSON('https://rss.applemarketingtools.com/api/v2/' + country + '/music/most-played/50/songs.json');
-  const songs = data.feed.results.map(r => ({
+  const songs = dedupeSongs(data.feed.results.map(r => ({
     id: r.id,
     title: r.name,
     artist: r.artistName,
     cover: bigCover(r.artworkUrl100)
-  }));
+  })));
   return { songs, updated: data.feed.updated || null };
 }
 
-async function fetchSearch(q, country) {
+async function fetchSearch(q, country, limit = 30) {
   const params = new URLSearchParams({
     term: q,
     media: 'music',
     entity: 'song',
-    limit: 30,
+    limit,
     country
   });
   const data = await getJSON('https://itunes.apple.com/search?' + params.toString());
-  return data.results.map(r => ({
+  return dedupeSongs(data.results.map(r => ({
     id: r.trackId,
     title: r.trackName,
     artist: r.artistName,
     cover: bigCover(r.artworkUrl100)
-  }));
+  })));
 }
 
-function songCard(song) {
+function setEq(on) {
+  els.nowEq.hidden = !on;
+}
+
+function showView(view) {
+  state.view = view;
+  const video = view === 'video';
+  const waiting = view === 'idle' && hasKey();
+  els.stageBox.dataset.view = video || waiting ? 'video' : 'lyrics';
+  els.playerWrap.hidden = !video;
+  els.lyrControls.hidden = video || waiting;
+  els.hint.hidden = video || waiting;
+  els.hint.textContent = HINT_LYRICS;
+  if (video) {
+    els.stageMsg.hidden = true;
+    setEq(true);
+  } else {
+    setEq(false);
+  }
+}
+
+function getRecents() {
+  try {
+    const list = JSON.parse(localStorage.getItem('karaoke_recent') || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveRecents(list) {
+  try { localStorage.setItem('karaoke_recent', JSON.stringify(list)); } catch (e) {}
+}
+
+function addRecent(q) {
+  const list = [q, ...getRecents().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 6);
+  saveRecents(list);
+}
+
+function hideSuggest() {
+  clearTimeout(state.suggestTimer);
+  state.suggestSeq++;
+  els.suggest.hidden = true;
+}
+
+function sgHead(text, actionLabel, action) {
+  const head = document.createElement('div');
+  head.className = 'sg-head';
+  const span = document.createElement('span');
+  span.textContent = text;
+  head.append(span);
+  if (actionLabel) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = actionLabel;
+    btn.addEventListener('click', action);
+    head.append(btn);
+  }
+  return head;
+}
+
+function sgRow(iconNode, title, subtitle, onPick) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'sg-row';
+  const text = document.createElement('div');
+  text.className = 'sg-text';
+  const t = document.createElement('div');
+  t.className = 'sg-t';
+  t.textContent = title;
+  text.append(t);
+  if (subtitle) {
+    const a = document.createElement('div');
+    a.className = 'sg-a';
+    a.textContent = subtitle;
+    text.append(a);
+  }
+  row.append(iconNode, text);
+  row.addEventListener('mousedown', e => e.preventDefault());
+  row.addEventListener('click', onPick);
+  return row;
+}
+
+function sgCover(song) {
+  const img = document.createElement('img');
+  img.src = song.cover;
+  img.alt = '';
+  return img;
+}
+
+function sgIcon(char) {
+  const span = document.createElement('span');
+  span.className = 'sg-ico';
+  span.textContent = char;
+  return span;
+}
+
+function pickSuggestion(song) {
+  els.input.value = song.title;
+  addRecent(song.title);
+  hideSuggest();
+  runSearch(song.title + ' ' + song.artist);
+}
+
+function pickRecent(q) {
+  els.input.value = q;
+  addRecent(q);
+  hideSuggest();
+  runSearch(q);
+}
+
+function renderEmptySuggest() {
+  const recents = getRecents();
+  const nodes = [];
+  if (recents.length) {
+    nodes.push(sgHead('Recent searches', 'Clear', () => {
+      saveRecents([]);
+      renderEmptySuggest();
+    }));
+    recents.forEach(q => nodes.push(sgRow(sgIcon('↺'), q, '', () => pickRecent(q))));
+  }
+  if (state.trending.length) {
+    nodes.push(sgHead('Trending now'));
+    state.trending.forEach(song => nodes.push(sgRow(sgCover(song), song.title, song.artist, () => pickSuggestion(song))));
+  }
+  if (!nodes.length) {
+    hideSuggest();
+    return;
+  }
+  els.suggest.replaceChildren(...nodes);
+  els.suggest.hidden = false;
+}
+
+function renderTypedSuggest(songs, q) {
+  const unique = dedupeSongs(songs).slice(0, 6);
+  const nodes = [sgHead('Suggestions')];
+  if (!unique.length) {
+    const empty = document.createElement('div');
+    empty.className = 'sg-empty';
+    empty.textContent = 'No suggestions for "' + q + '". Press Search to try anyway.';
+    nodes.push(empty);
+  } else {
+    unique.forEach(song => nodes.push(sgRow(sgCover(song), song.title, song.artist, () => pickSuggestion(song))));
+  }
+  els.suggest.replaceChildren(...nodes);
+  els.suggest.hidden = false;
+}
+
+function onSearchInput() {
+  clearTimeout(state.suggestTimer);
+  const q = els.input.value.trim();
+  if (!q) {
+    state.suggestSeq++;
+    renderEmptySuggest();
+    return;
+  }
+  if (q.length < 2) {
+    hideSuggest();
+    return;
+  }
+  const seq = ++state.suggestSeq;
+  state.suggestTimer = setTimeout(async () => {
+    try {
+      const songs = await fetchSearch(q, state.country, 12);
+      if (seq !== state.suggestSeq) return;
+      renderTypedSuggest(songs, q);
+    } catch (e) {
+      if (seq === state.suggestSeq) hideSuggest();
+    }
+  }, 250);
+}
+
+function singSong(song) {
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  startSong(song);
+}
+
+function songCard(song, rank) {
   const card = document.createElement('div');
   card.className = 'card';
 
+  const cover = document.createElement('div');
+  cover.className = 'cover';
   const img = document.createElement('img');
   img.src = song.cover;
   img.alt = '';
   img.loading = 'lazy';
+  cover.append(img);
+
+  if (rank) {
+    const badge = document.createElement('span');
+    badge.className = 'rank' + (rank <= 3 ? ' top' : '');
+    badge.textContent = '#' + rank;
+    cover.append(badge);
+  }
+
+  const fab = document.createElement('button');
+  fab.type = 'button';
+  fab.className = 'fab';
+  fab.setAttribute('aria-label', 'Sing ' + song.title);
+  fab.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>';
+  fab.addEventListener('click', () => singSong(song));
+  cover.append(fab);
 
   const info = document.createElement('div');
   info.className = 'info';
@@ -288,22 +523,35 @@ function songCard(song) {
   const actions = document.createElement('div');
   actions.className = 'actions';
   const sing = document.createElement('button');
+  sing.type = 'button';
   sing.className = 'sing';
   sing.textContent = 'Sing';
-  sing.addEventListener('click', () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    startSong(song);
-  });
+  sing.addEventListener('click', () => singSong(song));
   const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'ghost';
   add.textContent = '+ Queue';
   add.addEventListener('click', () => addToQueue(song));
   actions.append(sing, add);
 
-  card.append(img, info, actions);
+  card.append(cover, info, actions);
   return card;
 }
 
-function renderSongs(songs) {
+function renderSkeleton(count = 12) {
+  els.songs.dataset.kind = 'skeleton';
+  const nodes = [];
+  for (let i = 0; i < count; i++) {
+    const card = document.createElement('div');
+    card.className = 'card skel';
+    card.innerHTML = '<div class="cover"></div><div class="info"><div class="sk-line"></div><div class="sk-line short"></div></div>';
+    nodes.push(card);
+  }
+  els.songs.replaceChildren(...nodes);
+}
+
+function renderSongs(songs, ranked) {
+  els.songs.dataset.kind = ranked ? 'charts' : 'search';
   els.songs.replaceChildren();
   if (!songs.length) {
     const p = document.createElement('p');
@@ -312,19 +560,31 @@ function renderSongs(songs) {
     els.songs.append(p);
     return;
   }
-  songs.forEach(s => els.songs.append(songCard(s)));
+  songs.forEach((s, i) => els.songs.append(songCard(s, ranked ? i + 1 : 0)));
 }
 
 function renderQueue() {
   els.queueList.replaceChildren();
   els.queueEmpty.hidden = state.queue.length > 0;
+  els.queueCount.textContent = String(state.queue.length);
+  els.queueCount.hidden = state.queue.length === 0;
   state.queue.forEach((song, i) => {
     const li = document.createElement('li');
+    if (i === 0) li.className = 'next';
+    const n = document.createElement('span');
+    n.className = 'q-n';
+    n.textContent = String(i + 1);
     const img = document.createElement('img');
     img.src = song.cover;
     img.alt = '';
     const text = document.createElement('div');
     text.className = 'q-text';
+    if (i === 0) {
+      const tag = document.createElement('div');
+      tag.className = 'q-tag';
+      tag.textContent = 'Next';
+      text.append(tag);
+    }
     const t = document.createElement('div');
     t.className = 'q-t';
     t.textContent = song.title;
@@ -333,13 +593,15 @@ function renderQueue() {
     a.textContent = song.artist;
     text.append(t, a);
     const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.setAttribute('aria-label', 'Remove ' + song.title);
     rm.textContent = '✕';
     rm.addEventListener('click', () => {
       state.queue.splice(i, 1);
       saveQueue();
       renderQueue();
     });
-    li.append(img, text, rm);
+    li.append(n, img, text, rm);
     els.queueList.append(li);
   });
 }
@@ -347,22 +609,26 @@ function renderQueue() {
 async function loadCharts() {
   state.mode = 'charts';
   els.listTitle.textContent = 'Trending now';
-  els.songs.replaceChildren();
+  if (els.songs.dataset.kind !== 'charts') renderSkeleton();
   const cacheKey = 'karaoke_charts_' + state.country;
   try {
     const data = await fetchCharts(state.country);
     try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch (e) {}
-    renderSongs(data.songs);
+    state.trending = data.songs.slice(0, 6);
+    renderSongs(data.songs, true);
     els.updated.textContent = data.updated ? 'Updated ' + new Date(data.updated).toLocaleString() : '';
     showNotice('');
   } catch (e) {
-    const cached = localStorage.getItem(cacheKey);
-    if (cached) {
-      const data = JSON.parse(cached);
-      renderSongs(data.songs);
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(cacheKey)); } catch (err) {}
+    if (cached && cached.songs) {
+      state.trending = cached.songs.slice(0, 6);
+      renderSongs(cached.songs, true);
       els.updated.textContent = 'Offline copy';
       showNotice('Could not reach the song chart. Showing the last saved list.');
     } else {
+      els.songs.replaceChildren();
+      els.songs.dataset.kind = '';
       showNotice('Could not load the latest songs. Check your internet connection and try again.');
     }
   }
@@ -373,11 +639,14 @@ async function runSearch(q) {
   state.query = q;
   els.listTitle.textContent = 'Results for "' + q + '"';
   els.updated.textContent = '';
+  renderSkeleton(8);
   try {
     const songs = await fetchSearch(q, state.country);
-    renderSongs(songs);
+    if (state.mode !== 'search' || state.query !== q) return;
+    renderSongs(songs, false);
     showNotice('');
   } catch (e) {
+    els.songs.replaceChildren();
     showNotice('Search failed. Try again in a moment.');
   }
 }
@@ -386,7 +655,12 @@ function addToQueue(song) {
   state.queue.push(song);
   saveQueue();
   renderQueue();
-  if (!state.current) playNext();
+  if (!state.current) {
+    playNext();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else {
+    showToast('Added to queue: ' + song.title);
+  }
 }
 
 function elapsed() {
@@ -408,15 +682,6 @@ function updateSyncLabel() {
   els.syncLabel.textContent = (v > 0 ? '+' : '') + v.toFixed(1) + 's';
 }
 
-function stopTimers() {
-  cancelAnimationFrame(state.raf);
-  clearInterval(state.countTimer);
-  state.running = false;
-  state.counting = false;
-  els.countdown.hidden = true;
-  releaseWakeLock();
-}
-
 async function requestWakeLock() {
   try {
     if (navigator.wakeLock) state.wakeLock = await navigator.wakeLock.request('screen');
@@ -430,6 +695,22 @@ function releaseWakeLock() {
   state.wakeLock = null;
 }
 
+function stopTimers() {
+  cancelAnimationFrame(state.raf);
+  clearInterval(state.countTimer);
+  state.running = false;
+  state.counting = false;
+  els.countdown.hidden = true;
+  releaseWakeLock();
+}
+
+function stopVideo() {
+  try {
+    if (state.player && state.playerReady) state.player.stopVideo();
+  } catch (e) {}
+  state.pendingVideo = null;
+}
+
 function resetStage() {
   stopTimers();
   state.lines = [];
@@ -440,16 +721,13 @@ function resetStage() {
   els.lyrics.hidden = true;
   els.lyrics.classList.remove('plain');
   els.lyrics.replaceChildren();
-  try {
-    if (state.player && state.playerReady) state.player.stopVideo();
-  } catch (e) {}
-  state.pendingVideo = null;
+  stopVideo();
   showView('idle');
   setControls();
 }
 
 function showMessage(text) {
-  els.stageMsg.textContent = text;
+  els.stageText.textContent = text;
   els.stageMsg.hidden = false;
   els.lyrics.hidden = true;
 }
@@ -551,6 +829,7 @@ function beginRun() {
   state.counting = false;
   els.countdown.hidden = true;
   requestWakeLock();
+  setEq(true);
   setControls();
   state.raf = requestAnimationFrame(tick);
 }
@@ -560,6 +839,7 @@ function pauseRun() {
   state.running = false;
   cancelAnimationFrame(state.raf);
   releaseWakeLock();
+  setEq(false);
   setControls();
 }
 
@@ -594,6 +874,7 @@ function toggleStart() {
 function restartSong() {
   if (!state.synced) return;
   stopTimers();
+  setEq(false);
   state.base = 0;
   state.activeIndex = -1;
   state.lineEls.forEach(el => {
@@ -610,6 +891,63 @@ function changeOffset(delta) {
   if (!state.running && state.synced) paint(state.base + state.offset);
 }
 
+function playVideo(id) {
+  els.stageMsg.hidden = true;
+  if (state.player && state.playerReady) {
+    state.player.loadVideoById(id);
+  } else {
+    state.pendingVideo = id;
+  }
+}
+
+function onVideoError() {
+  if (state.view !== 'video' || !state.current) return;
+  if (state.videoIndex < state.videos.length - 1) {
+    state.videoIndex++;
+    playVideo(state.videos[state.videoIndex].videoId);
+    return;
+  }
+  startLyrics(state.current, state.token, 'The karaoke video could not be played, so the lyrics are shown instead.');
+}
+
+function onYouTubeIframeAPIReady() {
+  if (!hasKey()) return;
+  state.player = new YT.Player('player', {
+    width: '100%',
+    height: '100%',
+    playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1 },
+    events: {
+      onReady: () => {
+        state.playerReady = true;
+        if (state.pendingVideo) {
+          state.player.loadVideoById(state.pendingVideo);
+          state.pendingVideo = null;
+        }
+      },
+      onStateChange: e => {
+        if (e.data === YT.PlayerState.ENDED && state.view === 'video') playNext();
+      },
+      onError: onVideoError
+    }
+  });
+}
+window.onYouTubeIframeAPIReady = onYouTubeIframeAPIReady;
+
+function setNowPlaying(song) {
+  if (song) {
+    els.nowTitle.textContent = song.title;
+    els.nowArtist.textContent = song.artist;
+    els.nowArt.src = song.cover;
+    els.nowArt.hidden = false;
+    document.title = song.title + ' - ' + DEFAULT_TITLE;
+  } else {
+    els.nowTitle.textContent = 'Nothing playing';
+    els.nowArtist.textContent = '';
+    els.nowArt.hidden = true;
+    document.title = DEFAULT_TITLE;
+  }
+}
+
 function playNext() {
   const next = state.queue.shift();
   saveQueue();
@@ -620,8 +958,7 @@ function playNext() {
     state.token++;
     state.current = null;
     resetStage();
-    els.nowTitle.textContent = 'Nothing playing';
-    els.nowArtist.textContent = '';
+    setNowPlaying(null);
     showMessage('Pick a song and press Sing');
   }
 }
@@ -632,12 +969,11 @@ async function startSong(song) {
   resetStage();
   state.offset = 0;
   updateSyncLabel();
-  els.nowTitle.textContent = song.title;
-  els.nowArtist.textContent = song.artist;
+  setNowPlaying(song);
   showNotice('');
 
   if (hasKey()) {
-    showMessage('Finding karaoke video...');
+    showMessage('Finding the karaoke video...');
     try {
       const videos = await fetchVideos(song);
       if (token !== state.token) return;
@@ -660,10 +996,7 @@ async function startSong(song) {
 
 async function startLyrics(song, token, prefix) {
   stopTimers();
-  try {
-    if (state.player && state.playerReady) state.player.stopVideo();
-  } catch (e) {}
-  state.pendingVideo = null;
+  stopVideo();
   showView('lyrics');
   state.synced = false;
   state.lines = [];
@@ -716,8 +1049,27 @@ async function startLyrics(song, token, prefix) {
 els.form.addEventListener('submit', e => {
   e.preventDefault();
   const q = els.input.value.trim();
-  if (q) runSearch(q);
-  else loadCharts();
+  hideSuggest();
+  els.input.blur();
+  if (q) {
+    addRecent(q);
+    runSearch(q);
+  } else {
+    loadCharts();
+  }
+});
+
+els.input.addEventListener('input', onSearchInput);
+els.input.addEventListener('focus', onSearchInput);
+els.input.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    hideSuggest();
+  }
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.search')) hideSuggest();
 });
 
 els.country.addEventListener('change', () => {
@@ -739,11 +1091,6 @@ els.clear.addEventListener('click', () => {
 });
 
 els.skip.addEventListener('click', playNext);
-els.alt.addEventListener('click', () => {
-  if (state.videos.length < 2) return;
-  state.videoIndex = (state.videoIndex + 1) % state.videos.length;
-  playVideo(state.videos[state.videoIndex].videoId);
-});
 els.start.addEventListener('click', toggleStart);
 els.restart.addEventListener('click', restartSong);
 els.syncMinus.addEventListener('click', () => changeOffset(-0.5));
