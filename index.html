@@ -27,9 +27,10 @@
 
 <main class="layout">
   <section class="stage">
-    <div class="player-wrap">
-      <div id="player"></div>
-      <div id="placeholder" class="placeholder">Pick a song and press Sing</div>
+    <div class="stage-box">
+      <div id="stageMsg" class="stage-msg">Pick a song and press Sing</div>
+      <div id="lyrics" class="lyrics" hidden></div>
+      <div id="countdown" class="countdown" hidden></div>
     </div>
     <div class="now">
       <div>
@@ -37,23 +38,18 @@
         <div id="nowArtist" class="now-artist"></div>
       </div>
       <div class="controls">
+        <button id="startBtn" type="button" disabled>Start</button>
+        <button id="restartBtn" type="button" disabled>Restart</button>
+        <div class="sync">
+          <button id="syncMinus" type="button" disabled>-0.5s</button>
+          <span id="syncLabel">0.0s</span>
+          <button id="syncPlus" type="button" disabled>+0.5s</button>
+        </div>
         <button id="skipBtn" type="button">Skip</button>
-        <button id="altBtn" type="button">Other version</button>
       </div>
     </div>
+    <p class="hint">Play the song on your phone, speaker, or music app, then press Start at the same moment. If the lyrics run early or late, use the sync buttons.</p>
     <div id="notice" class="notice" hidden></div>
-
-    <div id="manual" class="manual" hidden>
-      <div class="manual-text">
-        <strong id="manualTitle"></strong>
-        <span>Open the YouTube search, pick a karaoke video, then paste its link here.</span>
-      </div>
-      <a id="manualLink" class="manual-link" href="#" target="_blank" rel="noopener">Find karaoke on YouTube</a>
-      <form id="manualForm" class="manual-form">
-        <input id="manualInput" type="text" placeholder="Paste YouTube link" autocomplete="off">
-        <button type="submit">Play</button>
-      </form>
-    </div>
 
     <div class="listhead">
       <h2 id="listTitle">Trending now</h2>
