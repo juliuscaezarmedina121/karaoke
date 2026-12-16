@@ -157,7 +157,7 @@ function firstArtist(artist) {
 function dedupeSongs(songs) {
   const seen = new Set();
   return songs.filter(s => {
-    const key = (cleanTitle(s.title) + '|' + firstArtist(s.artist)).toLowerCase();
+    const key = normalizeText(cleanTitle(s.title));
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -228,27 +228,32 @@ async function fetchLyrics(song) {
   return null;
 }
 
+function normalizeText(s) {
+  return (s || '').toLowerCase().replace(/['\u2019\u2018`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
 function scoreVideo(item, song) {
-  const title = (item.snippet.title || '').toLowerCase();
+  const rawTitle = (item.snippet.title || '').toLowerCase();
+  const title = normalizeText(rawTitle);
   const channel = (item.snippet.channelTitle || '').toLowerCase();
-  const name = cleanTitle(song.title).toLowerCase();
-  const artist = firstArtist(song.artist).toLowerCase();
+  const name = normalizeText(cleanTitle(song.title));
+  const artist = normalizeText(firstArtist(song.artist));
   let score = 0;
+  if (name) score += (' ' + title + ' ').includes(' ' + name + ' ') ? 8 : -6;
   if (title.includes('karaoke')) score += 5;
   if (title.includes('lyrics')) score += 3;
-  if (name && title.includes(name)) score += 3;
-  if (artist && title.includes(artist)) score += 1;
   if (PREFERRED_CHANNELS.some(c => channel.includes(c))) score += 5;
+  if (artist && title.includes(artist)) score += 1;
   BAD_WORDS.forEach(word => {
     if (name.includes(word)) return;
     const pattern = new RegExp('(^|[^a-z0-9])' + word + '([^a-z0-9]|$)');
-    if (pattern.test(title)) score -= 6;
+    if (pattern.test(rawTitle)) score -= 6;
   });
   return score;
 }
 
 async function fetchVideos(song) {
-  const cacheKey = 'karaoke_vid2_' + song.id;
+  const cacheKey = 'karaoke_vid3_' + song.id;
   try {
     const cached = localStorage.getItem(cacheKey);
     if (cached) return JSON.parse(cached);
@@ -259,7 +264,7 @@ async function fetchVideos(song) {
     type: 'video',
     videoEmbeddable: 'true',
     maxResults: 10,
-    q: cleanTitle(song.title) + ' ' + firstArtist(song.artist) + ' karaoke with lyrics',
+    q: '"' + cleanTitle(song.title) + '" karaoke with lyrics',
     key: YOUTUBE_API_KEY
   });
   const data = await getJSON('https://www.googleapis.com/youtube/v3/search?' + params.toString());
@@ -407,7 +412,7 @@ function pickSuggestion(song) {
   els.input.value = song.title;
   addRecent(song.title);
   hideSuggest();
-  runSearch(song.title + ' ' + song.artist);
+  runSearch(song.title);
 }
 
 function pickRecent(q) {
