@@ -21,13 +21,15 @@
 
   <form id="searchForm" class="search" role="search">
     <svg class="s-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-    <input id="searchInput" type="search" placeholder="Search any song or artist" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search songs">
+    <input id="searchInput" type="search" placeholder="Search any song or artist" autocomplete="off" aria-label="Search songs">
     <button type="submit">Search</button>
     <div id="suggest" class="suggest" hidden></div>
   </form>
 
-  <button id="boardBtn" class="icon-btn" type="button" aria-label="Go to leaderboard" title="Leaderboard">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"></path><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"></path></svg>
+  <button id="remoteBtn" class="remote-btn ghost" type="button" aria-label="Connect a phone">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"></rect><path d="M11 18h2"></path></svg>
+    <span class="remote-btn-text">Connect phone</span>
+    <span id="remoteBadge" class="badge" hidden>0</span>
   </button>
 
   <label class="country">
@@ -67,7 +69,6 @@
         </div>
         <div id="nowArtist" class="now-artist"></div>
       </div>
-      <div id="live" class="live" hidden><span>Score</span><b id="liveNum">0</b></div>
       <div class="controls">
         <div id="lyrControls" class="lyr-controls">
           <button id="startBtn" type="button" disabled>Start</button>
@@ -78,10 +79,15 @@
             <button id="syncPlus" type="button" disabled>+0.5s</button>
           </div>
         </div>
-        <button id="micBtn" class="ghost mic" type="button" aria-pressed="true" title="Turn the microphone on or off. Scoring needs the microphone."><span class="dot"></span><span id="micText">Mic on</span></button>
+        <button id="scoreToggle" class="ghost" type="button" aria-pressed="true">Score: On</button>
         <button id="skipBtn" class="ghost" type="button">Skip</button>
       </div>
     </div>
+    <div id="micMeter" class="mic-meter" hidden>
+      <span>Mic</span>
+      <div class="mic-track"><div id="micFill" class="mic-fill"></div></div>
+    </div>
+    <p id="scoreTip" class="hint">Scoring listens through your microphone when a song ends. Use headphones so the music is not counted as your voice.</p>
     <p id="hint" class="hint"></p>
     <div id="notice" class="notice" hidden></div>
 
@@ -95,8 +101,7 @@
     <div id="songs" class="grid"></div>
   </section>
 
-  <aside class="side">
-  <section class="queue">
+  <aside class="queue">
     <div class="queue-head">
       <h2>Up next <span id="queueCount" class="count" hidden>0</span></h2>
       <button id="clearBtn" class="ghost" type="button">Clear</button>
@@ -107,60 +112,124 @@
       <p>Your queue is empty</p>
       <span>Tap + Queue on any song</span>
     </div>
-  </section>
-
-  <section id="board" class="board" aria-labelledby="boardTitle">
-    <div class="queue-head">
-      <h2 id="boardTitle">Leaderboard</h2>
-      <button id="boardClear" class="ghost" type="button">Clear</button>
-    </div>
-    <ol id="boardList"></ol>
-    <div id="boardEmpty" class="queue-empty">
-      <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"></path><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"></path></svg>
-      <p>No scores yet</p>
-      <span>Finish a song to get on the board</span>
-    </div>
-  </section>
+    <section class="board" aria-label="Leaderboard">
+      <div class="queue-head">
+        <h2>Leaderboard <span id="boardMode" class="tag"></span></h2>
+        <button id="boardClear" class="ghost" type="button" hidden>Reset</button>
+      </div>
+      <ol id="boardList"></ol>
+      <p id="boardEmpty" class="board-empty">No scores yet. Finish a song to get on the board.</p>
+    </section>
   </aside>
 </main>
 
-<div id="result" class="modal" role="dialog" aria-modal="true" aria-labelledby="rTitle" hidden>
-  <div class="modal-card">
-    <div class="r-song">
-      <img id="rArt" alt="">
-      <div class="r-text">
-        <div id="rTitle" class="r-title"></div>
-        <div id="rArtist" class="r-artist"></div>
+<div id="scoreModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="scoreHeading" hidden>
+  <form id="scoreForm" class="modal-card">
+    <div class="modal-kicker" id="scoreHeading">Your score</div>
+    <div class="modal-song" id="scoreSong"></div>
+    <div class="score-ring">
+      <div id="scoreNum" class="score-num">0</div>
+      <div id="scoreGrade" class="score-grade">-</div>
+    </div>
+    <p id="scoreMsg" class="score-msg"></p>
+    <div id="scoreBars" class="score-bars"></div>
+    <label id="scoreNameRow" class="name-row">
+      <span>Your name</span>
+      <input id="scoreName" type="text" maxlength="16" placeholder="Singer" autocomplete="nickname">
+    </label>
+    <div class="modal-actions">
+      <button id="scoreSave" class="primary" type="submit">Save score</button>
+      <button id="scoreNext" class="ghost" type="button">Next song</button>
+    </div>
+    <p class="fine">Scores are for fun. They are based on how much and how steadily you sing, not on exact notes.</p>
+  </form>
+</div>
+
+<div id="remoteModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="remoteHeading" hidden>
+  <div class="modal-card remote-card">
+    <div class="modal-kicker" id="remoteHeading">Connect your phone</div>
+    <p class="remote-sub">Scan the code with your phone camera. Your phone becomes the controller: search songs, add them to the queue, skip, and change the volume.</p>
+    <div class="qr-wrap"><div id="qrBox" class="qr-box"></div></div>
+    <div class="room-row"><span class="room-label">Room code</span><span id="roomCode" class="room-code">-----</span></div>
+    <div class="link-row">
+      <input id="roomLink" type="text" readonly aria-label="Room link">
+      <button id="copyLink" class="ghost" type="button">Copy link</button>
+    </div>
+    <p id="remoteStatus" class="remote-status"></p>
+    <div class="devices-head">
+      <span>Connected phones</span>
+      <label class="lock"><input id="lockToggle" type="checkbox"> Lock room</label>
+    </div>
+    <ul id="deviceList" class="device-list"></ul>
+    <p id="deviceEmpty" class="fine">No phones connected yet.</p>
+    <div class="modal-actions"><button id="remoteClose" class="primary" type="button">Done</button></div>
+  </div>
+</div>
+
+<div id="remoteApp" class="remote-app" hidden>
+  <header class="r-top">
+    <div class="brand">
+      <span class="logo">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v4"></path></svg>
+      </span>
+      <span class="brand-text">Sing<span>Along</span></span>
+    </div>
+    <button id="rStatus" class="pill wait" type="button">Connecting...</button>
+  </header>
+
+  <main class="r-main">
+    <section class="r-now">
+      <div class="r-now-top">
+        <img id="rArt" class="r-art" alt="" hidden>
+        <div class="r-now-info">
+          <div id="rTitle" class="r-title">Nothing playing</div>
+          <div id="rArtist" class="r-artist"></div>
+          <div id="rState" class="r-state"></div>
+        </div>
       </div>
-    </div>
+      <div class="r-controls">
+        <button id="rPause" class="primary" type="button" disabled>Pause</button>
+        <button id="rSkip" class="ghost" type="button" disabled>Skip</button>
+      </div>
+      <div id="rVolRow" class="r-vol" hidden>
+        <span>Volume</span>
+        <input id="rVol" type="range" min="0" max="100" value="100" aria-label="Volume">
+      </div>
+    </section>
 
-    <div id="rRing" class="ring" style="--v:0">
-      <div class="ring-in"><b id="rScore">0</b><span>/ 100</span></div>
-    </div>
-    <div id="rGrade" class="r-grade"></div>
+    <section class="r-search">
+      <form id="rForm" class="r-form">
+        <svg class="s-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="rInput" type="search" placeholder="Search any song" autocomplete="off" aria-label="Search songs">
+      </form>
+      <h2 id="rListTitle" class="r-h">Trending now</h2>
+      <ul id="rResults" class="r-list"></ul>
+    </section>
 
-    <div class="r-stats">
-      <div class="stat"><span>Singing</span><div class="bar"><i id="bVoice"></i></div><em id="vVoice">0%</em></div>
-      <div class="stat"><span>Clarity</span><div class="bar"><i id="bClarity"></i></div><em id="vClarity">0%</em></div>
-      <div class="stat"><span>Steadiness</span><div class="bar"><i id="bSteady"></i></div><em id="vSteady">0%</em></div>
-    </div>
+    <section class="r-queue">
+      <h2 class="r-h">Up next <span id="rCount" class="count" hidden>0</span></h2>
+      <ul id="rQueue" class="r-list"></ul>
+      <p id="rQueueEmpty" class="r-empty">Nothing in the queue yet. Add a song above!</p>
+    </section>
+  </main>
 
-    <form id="saveForm" class="save-row">
-      <input id="nameInput" type="text" maxlength="16" placeholder="Your name" autocomplete="off" spellcheck="false" aria-label="Your name">
-      <button type="submit" class="primary">Save score</button>
+  <div id="rNameModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="rNameHeading" hidden>
+    <form id="rNameForm" class="modal-card">
+      <div class="modal-kicker" id="rNameHeading">Who is singing?</div>
+      <p class="remote-sub">Your name shows next to the songs you add, and it fills in your score.</p>
+      <label class="name-row">
+        <span>Your name</span>
+        <input id="rNameInput" type="text" maxlength="16" placeholder="Singer" autocomplete="nickname">
+      </label>
+      <div class="modal-actions"><button class="primary" type="submit">Continue</button></div>
     </form>
-    <p id="rRank" class="r-rank" hidden></p>
-
-    <div class="r-actions">
-      <button id="againBtn" class="ghost" type="button">Sing again</button>
-      <button id="boardGo" class="ghost" type="button">Leaderboard</button>
-      <button id="nextBtn" class="primary" type="button">Next song</button>
-    </div>
   </div>
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+<script src="peerjs.min.js"></script>
+<script src="qrcode.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
